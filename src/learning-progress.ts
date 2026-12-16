@@ -12,7 +12,7 @@ export type Counters = { attempts: number; correct: number; independent: number;
 export type GroupProgress = Counters & { completed: number; best: number; lastScore: number; seen: string[] };
 export type ModuleProgress = Counters & { completed: number; best: number; lastScore: number; byGroup: Record<string, GroupProgress> };
 export type Mistake = { moduleId: ModuleId; problemId: string; group: number; firstAt: number; lastAt: number; dueAt: number; streak: number; failures: number; reason: 'wrong' | 'hint' };
-export type LearningProgress = Counters & { version: 2; best: number; completed: number; lastScore: number; reviewSessions: number; reviewed: number; daily: DailyState; extended: ExtendedState; study: StudyState; workbook: Workbook; byModule: Partial<Record<ModuleId, ModuleProgress>>; mistakes: Record<string, Mistake>; events: string[]; sessions: string[] };
+export type LearningProgress = Counters & { version: 2; best: number; completed: number; lastScore: number; reviewSessions: number; reviewed: number; daily: DailyState; extended: ExtendedState; study: StudyState; workbook: Workbook; unavailablePages?: string[]; byModule: Partial<Record<ModuleId, ModuleProgress>>; mistakes: Record<string, Mistake>; events: string[]; sessions: string[] };
 export type Attempt = { sessionId: string; moduleId: ModuleId; group: number; problemId: string; correct: boolean; hintLevel: number; mode: TrainingMode; at: number };
 export const emptyCounters = (): Counters => ({ attempts: 0, correct: 0, independent: 0, assisted: 0, hints: 0 });
 export const emptyGroup = (): GroupProgress => ({ ...emptyCounters(), completed: 0, best: 0, lastScore: 0, seen: [] });

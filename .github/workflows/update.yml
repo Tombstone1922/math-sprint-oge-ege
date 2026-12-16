@@ -26,7 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.channel }}
     env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+      MATH_SPRINT_CHANNEL: ${{ inputs.channel }}
       UPDATE_CHANNEL: ${{ inputs.channel }}
       UPDATE_MESSAGE: ${{ inputs.message }}
     steps:
@@ -36,6 +37,8 @@ jobs:
           node-version: '24'
           cache: npm
       - name: Check Expo access
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo 'Add EXPO_TOKEN to GitHub Actions secrets before publishing.' >&2
@@ -44,10 +47,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck && npm run lint && npm test
       - name: Check EAS project link
-        run: node scripts/check-eas-config.mjs
-      - uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
+        run: node scripts/check-eas-config.mjs "$MATH_SPRINT_CHANNEL"
       - name: Publish to installed builds
-        run: eas update --channel "$UPDATE_CHANNEL" --environment "$UPDATE_CHANNEL" --message "$UPDATE_MESSAGE" --non-interactive
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx --yes eas-cli@28.5.0 update --channel "$UPDATE_CHANNEL" --environment "$UPDATE_CHANNEL" --message "$UPDATE_MESSAGE" --non-interactive

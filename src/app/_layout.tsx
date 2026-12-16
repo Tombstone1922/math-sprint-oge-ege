@@ -3,7 +3,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ProgressProvider } from '../progress';
-import { UpdateChecker } from '../update-checker';
+import { UpdateProvider } from '../update-checker';
 import { WorkbookPhotoRecovery } from '../workbook/ui';
 import { NavigationFrame } from '../app-navigation';
 import { InformaticsProvider } from '../informatics/provider';
@@ -23,8 +23,9 @@ function AppStack() {
 export default function RootLayout() {
   return <SafeAreaProvider><MotionProvider><ProgressProvider><ScienceProvider><InformaticsProvider>
     <StatusBar style="dark" />
-    <UpdateChecker />
-    <WorkbookPhotoRecovery />
-    <NavigationFrame><AppStack /></NavigationFrame>
+    <UpdateProvider>
+      <WorkbookPhotoRecovery />
+      <NavigationFrame><AppStack /></NavigationFrame>
+    </UpdateProvider>
   </InformaticsProvider></ScienceProvider></ProgressProvider></MotionProvider></SafeAreaProvider>;
 }

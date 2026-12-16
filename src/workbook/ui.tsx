@@ -13,6 +13,10 @@ export const formatWorkDate = (at: number) => new Date(at).toLocaleString('ru-RU
 export function WorkbookLink({ source, session, taskId }: { source: Page['source']; session: string; taskId: string }) {
   const { progress, workbook } = useProgress(), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const id = pageId(source, session, taskId), page = progress.workbook.pages[id];
+  if (progress.unavailablePages?.includes(id)) return <View style={ws.card}>
+    <Text style={ws.body}>Эта страница временно недоступна. Открой тетрадь, чтобы повторить загрузку.</Text>
+    <Button secondary title="К рабочей тетради" onPress={() => router.push('/workbook')} />
+  </View>;
   const open = async () => {
     setBusy(true); setError('');
     if (!page && !await workbook({ type: 'ensure', source, session, taskId })) { setError('Не удалось сохранить работу. Повтори сохранение прогресса.'); setBusy(false); return; }
@@ -26,7 +30,7 @@ export function WorkbookLink({ source, session, taskId }: { source: Page['source
 }
 export function WorkbookSummary() {
   const { progress } = useProgress(), pages = Object.values(progress.workbook.pages), waiting = pages.filter(p => !p.reviewedAt).length;
-  return <View style={ws.card}><Pill tone="mint">МОИ РЕШЕНИЯ</Pill><Text style={[ws.heading, { marginTop: 12 }]}>Рабочая тетрадь</Text><Text style={ws.body}>{pages.length ? `Сохранено работ: ${pages.length} · ожидают проверки: ${waiting}.` : 'Фотографии, черновики и замечания к заданиям №20–25 — в одном месте.'}</Text><Button secondary title="Открыть рабочую тетрадь  →" onPress={() => router.push('/workbook')} /></View>;
+  return <View style={ws.card}><Pill tone="mint">МОИ РЕШЕНИЯ</Pill>{progress.unavailablePages && <Text style={ws.error}>Не загрузились работы: {progress.unavailablePages.length}. Повтори загрузку в тетради.</Text>}<Text style={[ws.heading, { marginTop: 12 }]}>Рабочая тетрадь</Text><Text style={ws.body}>{pages.length ? `Сохранено работ: ${pages.length} · ожидают проверки: ${waiting}.` : 'Фотографии, черновики и замечания к заданиям №20–25 — в одном месте.'}</Text><Button secondary title="Открыть рабочую тетрадь  →" onPress={() => router.push('/workbook')} /></View>;
 }
 function PhotoPreview({ photo, index, remove, disabled }: { photo: Photo; index: number; remove: () => void; disabled: boolean }) {
   const [uri, setUri] = useState(''), [error, setError] = useState(''), [open, setOpen] = useState(false), [zoom, setZoom] = useState(1), [confirm, setConfirm] = useState(false);

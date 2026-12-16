@@ -9,39 +9,124 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   apk:
-    name: Build installable APK
-    permissions:
-      contents: write
+    name: Verify and prepare Android
     runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      MATH_SPRINT_CHANNEL: github-android
+      # PRs always build offline. A manual run on main can test a linked APK without publishing.
+      EAS_PROJECT_ID: ${{ github.ref == 'refs/heads/main' && vars.EAS_PROJECT_ID || '' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: npm
-      - uses: actions/setup-java@v4
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && npm test
+      - name: Check publication settings
+        id: expo
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.EAS_PROJECT_ID != ''
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -n "$EXPO_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::EXPO_TOKEN missing. Test artifact only."
+          fi
+      - name: Select test APK, migration APK or compatible OTA
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPO_READY: ${{ steps.expo.outputs.ready }}
+          NODE_ENV: production
+        run: node scripts/android-release.mjs
+      - name: Verify Expo project and distribution channel
+        if: steps.plan.outputs.mode != 'test'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx --yes eas-cli@28.5.0 project:info
+          npx --yes eas-cli@28.5.0 channel:view github-android --non-interactive
+      - uses: actions/setup-java@v5
+        if: steps.plan.outputs.mode != 'ota'
         with:
           distribution: temurin
           java-version: '17'
-      - run: npm ci
-      - run: npm run typecheck && npm run lint && npm test
       - name: Generate Android project
-        run: npx expo prebuild --platform android --no-install --non-interactive
+        if: steps.plan.outputs.mode != 'ota'
+        env:
+          NODE_ENV: production
+        run: |
+          npx expo prebuild --platform android --no-install
+          node scripts/android-release.mjs --verify-prebuild
       - name: Build standalone release APK
+        if: steps.plan.outputs.mode != 'ota'
         working-directory: android
         env:
-          EXPO_PUBLIC_BUILD_RUN_NUMBER: ${{ github.run_number }}
+          NODE_ENV: production
         run: ./gradlew :app:assembleRelease --no-daemon --max-workers=2 --console=plain -x lintVitalAnalyzeRelease -x lintVitalRelease
-      - name: Check APK
-        run: test -s android/app/build/outputs/apk/release/app-release.apk
-      - name: Publish APK to GitHub Release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Verify packaged Android manifest, runtime and signing certificate
+        if: steps.plan.outputs.mode != 'ota'
         env:
+          FILE: ${{ steps.plan.outputs.file }}
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
+          mkdir -p "$RUNNER_TEMP/package"
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/package/$FILE"
+          cp "$RUNNER_TEMP/ota-runtime.json" "$RUNNER_TEMP/package/"
+          python3 scripts/verify-apk.py "$RUNNER_TEMP/package/$FILE" "$RUNNER_TEMP/ota-runtime.json"
+      - name: Save verified APK
+        id: upload
+        if: steps.plan.outputs.mode != 'ota'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-${{ steps.plan.outputs.mode }}-${{ github.run_number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Publish compatible Android OTA
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.plan.outputs.mode == 'ota'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "apk-${GITHUB_RUN_NUMBER}" android/app/build/outputs/apk/release/app-release.apk \
-            --title "Android APK #${GITHUB_RUN_NUMBER}" \
-            --notes "Установочная тестовая сборка. Обновление загружается из GitHub Releases и подтверждается пользователем в Android." \
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          npx --yes eas-cli@28.5.0 update --channel github-android --platform android \
+            --environment production --message "Android ${GITHUB_SHA:0:12}" --non-interactive
+
+  release:
+    name: Publish transition or native APK
+    needs: apk
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.apk.outputs.mode == 'apk'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.apk.outputs.artifact }}
+          merge-multiple: true
+      - name: Publish verified files for the installed Android client
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check ./*.apk.sha256
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "apk-${GITHUB_RUN_NUMBER}" ./*.apk ./*.apk.sha256 ota-runtime.json \
+            --target "$GITHUB_SHA" --title "Android APK #${GITHUB_RUN_NUMBER}" \
+            --notes "Тестовая сборка. Скачайте APK и установите поверх предыдущей версии без удаления данных. Для совместимых обновлений уроков достаточно заново открыть приложение." \
             --prerelease

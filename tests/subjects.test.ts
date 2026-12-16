@@ -61,3 +61,12 @@ test('invalid deep links cannot fall back to a random mathematics lesson or to a
   assert.equal(subjectModule('informatics', 'oge', '17'), undefined);
   assert.equal(subjectModule('math', 'oge', '1'), undefined);
 });
+
+test('An explicit exam cannot silently return a task from the other exam', () => {
+  for (const q of ['ЕГЭ №15', 'егэ15', '  ЕГЭ номер 15 ']) {
+    assert.deepEqual(searchSubjectModules('informatics', 'oge', q), []);
+    assert.deepEqual(searchSubjectModules('informatics', 'ege', q).map(x=>x.courseId), ['informatics-ege-15']);
+  }
+  assert.deepEqual(searchSubjectModules('physics', 'ege', 'ОГЭ №4'), []);
+  assert.equal(searchSubjectModules('informatics', 'oge', 'ОГЭ Робот')[0].number,15);
+});

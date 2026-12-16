@@ -92,8 +92,15 @@ export const subjectModules = [
 export const plannedSubject = (id: unknown): PlannedSubjectId | undefined => id === 'physics' || id === 'informatics' ? id : undefined;
 export const examId = (id: unknown): ExamId | undefined => id === 'oge' || id === 'ege' ? id : undefined;
 const normalize = (s: string) => s.toLocaleLowerCase('ru-RU').replaceAll('ё', 'е').trim();
+export function requestedExam(query: string): ExamId | undefined {
+  const prefix = /^(огэ|егэ)(?=\s|№|\d|$)/.exec(normalize(query))?.[1];
+  return prefix === 'огэ' ? 'oge' : prefix === 'егэ' ? 'ege' : undefined;
+}
 export function searchSubjectModules(subject: PlannedSubjectId, exam: ExamId, query = ''): SubjectModule[] {
-  const q = normalize(query), number = /^(?:(?:огэ|егэ)\s*)?(?:(?:№|номер|задани[ея])\s*)?(\d{1,2})(?:\.([12]))?$/.exec(q);
+  const explicit = requestedExam(query);
+  if (explicit && explicit !== exam) return [];
+  const q = explicit ? normalize(query).slice(3).trim() : normalize(query);
+  const number = /^(?:(?:№|номер|задани[ея])\s*)?(\d{1,2})(?:\.([12]))?$/.exec(q);
   return subjectModules.filter(m => m.subject === subject && m.exam === exam && (number ? m.number === Number(number[1]) && (!number[2] || subject === 'informatics' && exam === 'oge' && m.number === 13) : q.split(/\s+/).every(token => normalize(`${m.title} ${m.focus} ${formatTitles[m.format]}`).includes(token))));
 }
 export function subjectModule(subject: unknown, exam: unknown, number: unknown): SubjectModule | undefined {
