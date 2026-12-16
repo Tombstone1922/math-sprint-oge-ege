@@ -1,3 +1,4 @@
+import { UpdatePanel } from '../update-checker';
 import { InformaticsResume } from '../informatics/ui';
 import React from 'react';
 import { router } from 'expo-router';
@@ -32,6 +33,7 @@ export default function Today() {
     <View style={styles.brand}><View style={styles.logo}><Text style={styles.logoText}>∑</Text></View><View style={{ flex: 1 }}><Text style={styles.brandName}>Математика: рывок</Text><Text style={styles.caption}>{new Date(now).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</Text></View></View>
     <PageHeader label="ТВОЙ УЧЕБНЫЙ ПЛАН" title="Сегодня" description="Один понятный шаг вперёд." style={{ marginTop: 22 }} />
     <SubjectShortcut />
+    <UpdatePanel prominent />
     <View style={styles.hero}>
       <Text style={styles.heroLabel}>{current ? 'СОХРАНЕНО ДЛЯ ТЕБЯ' : done ? 'ХОРОШЕЕ НАЧАЛО' : 'НАЧНЁМ С МАЛЕНЬКОГО'}</Text>
       <Text style={styles.heroTitle}>{current ? current.title : done ? 'Сегодня уже позанимались' : 'Пять минут математики'}</Text>
@@ -53,6 +55,7 @@ export default function Today() {
     <View style={styles.tools}>{[{ title: 'Формулы', text: 'Памятки и примеры', path: '/reference', icon: 'ƒ' }, { title: 'Найди ошибку', text: 'Учимся замечать шаги', path: '/detective', icon: '?' }].map(item => <Pressable accessibilityRole="button" key={item.path} onPress={() => router.push(item.path as '/reference' | '/detective')} style={({ pressed }) => [styles.tool, pressed && surface.pressed]}><Text style={styles.toolIcon}>{item.icon}</Text><Text style={styles.rowTitle}>{item.title}</Text><Text style={styles.caption}>{item.text}</Text></Pressable>)}</View>
     <Pressable accessibilityRole="button" onPress={() => router.push('/exam-hub')} style={({ pressed }) => [styles.weekly, pressed && surface.pressed]}><View style={{ flex: 1 }}><Text style={styles.rowTitle}>Варианты этой недели</Text><Text style={styles.caption}>Математика ОГЭ · 10 работ · задания №1–25</Text></View><Text style={styles.arrow}>›</Text></Pressable>
     <Pressable accessibilityRole="button" onPress={() => router.push('/progress')} style={styles.progress}><Text style={styles.caption}>{percent === null ? 'Посмотреть результаты по всем предметам.' : `Математика · самостоятельно: ${percent}% · проверено ответов: ${progress.attempts}`}</Text><Text style={styles.progressLink}>Мой прогресс →</Text></Pressable>
+    <UpdatePanel />
   </Screen>;
 }
 const styles = StyleSheet.create({
