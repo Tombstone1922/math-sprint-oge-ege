@@ -2,13 +2,17 @@ function shuffle<T>(items: readonly T[], random: () => number): T[] { const a = 
 export type TrainingStat = { attempts: number; correct: number; independent: number; assisted: number; dueAt: number | null; streak: number; selfAttempts?: number; selfPoints?: number; selfMax?: number; selfFull?: number };
 export type TrainingWork = { input: string; hint: number; submitted: boolean; correct: boolean; matched: number; draft?: string; opened?: boolean; criteria?: boolean[]; score?: number };
 export type TrainingSession<CourseId extends string> = { id: string; course: CourseId; group: number; mode: 'practice' | 'review'; phase: 'view' | 'practice' | 'result'; ids: string[]; order: string[]; options: Record<string, string[]>; position: number; work: Record<string, TrainingWork> };
-export type TrainingState<CourseId extends string> = { version: 1; active: TrainingSession<CourseId> | null; stats: Record<string, TrainingStat> };
+export type TrainingState<CourseId extends string> = { version: 1; active: TrainingSession<CourseId> | null; stats: Record<string, TrainingStat>;
+  gradingRevision?: 1;
+  previousStats?: Record<string, TrainingStat>;
+};
 export type TrainingAction<CourseId extends string> = { type: 'start'; course?: CourseId; group: number; review?: boolean; random?: () => number } | { type: 'finish'; session: string } | { type: 'view-next' | 'next' | 'submit' | 'open-sample' | 'self-grade'; session: string; task: string } | { type: 'input'; session: string; task: string; value: string } | { type: 'hint'; session: string; task: string; level: number } | { type: 'draft'; session: string; task: string; value: string } | { type: 'criterion'; session: string; task: string; index: number; checked: boolean };
 
 export type TrainingTask = { id: string; group: number; kind: string; options: readonly { id: string }[]; keys: readonly string[]; fixedOptions?: boolean; written?: { criteria: readonly unknown[] } };
 export const emptyTrainingWork = (): TrainingWork => ({ input: '', hint: 0, submitted: false, correct: false, matched: 0 });
 export function createTrainingEngine<CourseId extends string, Task extends TrainingTask>(registry: {
  defaultCourse: CourseId; sessionPrefix: string;
+ gradingChange?: (task: Task) => 'key' | 'question' | undefined;
  course: (id: unknown) => { id: CourseId; tasks: readonly Task[] } | undefined;
  task: (id: string) => Task | undefined;
  taskCourse: (id: string) => { id: CourseId } | undefined;
@@ -39,7 +43,8 @@ function reduce(state: State, action: Action, now = Date.now()): State {
     const ids = shuffle(candidates, random).slice(0, 10); if (!ids.length) return state;
     const order = shuffle(ids, random);
     if (ids.length > 1 && order.every((id, i) => id === ids[i])) order.push(order.shift()!);
-    return { ...state, active: { id: `${registry.sessionPrefix}-${now}-${Math.floor(random() * 1e9)}`, course: course.id, group: action.review ? 0 : action.group, mode: action.review ? 'review' : 'practice', phase: action.review ? 'practice' : 'view', ids, order, options: Object.fromEntries(ids.map(id => [id, optionsFor(id, random)])), position: 0, work: {} } };
+    const revised = ids.some(id => registry.gradingChange?.(findTask(id)!));
+    return { ...state, ...(revised ? { gradingRevision: 1 as const } : {}), active: { id: `${registry.sessionPrefix}-${now}-${Math.floor(random() * 1e9)}`, course: course.id, group: action.review ? 0 : action.group, mode: action.review ? 'review' : 'practice', phase: action.review ? 'practice' : 'view', ids, order, options: Object.fromEntries(ids.map(id => [id, optionsFor(id, random)])), position: 0, work: {} } };
   }
   const active = state.active;
   if (!active || active.id !== action.session) return state;
@@ -94,7 +99,7 @@ function reduce(state: State, action: Action, now = Date.now()): State {
 }
 const obj = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0;
-function parse(value: unknown): State {
+function parseSnapshot(value: unknown): State {
   const raw = obj(value); if (raw.version !== 1) throw new Error('Unsupported training progress version');
   const result = empty();
   for (const [id, value] of Object.entries(obj(raw.stats))) {
@@ -138,6 +143,60 @@ function parse(value: unknown): State {
     else if (active.position === ids.length) active.phase = 'result';
   }
   result.active = active; return result;
+}
+// v1 stores aggregate counters, not a log of answers. Only active work can be regraded.
+// Keep the original counters separately, outside totals and the review scheduler.
+function parse(value: unknown): State {
+  const snapshot = parseSnapshot(value), raw = obj(value);
+  const policy = registry.gradingChange;
+  if (!policy) return snapshot;
+  const changed = (id: string) => policy(findTask(id)!);
+  const archive: State['stats'] = {};
+  if (raw.gradingRevision !== undefined) {
+    if (raw.gradingRevision !== 1) throw new Error('Unsupported grading revision');
+    snapshot.gradingRevision = 1;
+    if (raw.previousStats) {
+      const previous = parseSnapshot({ version: 1, stats: raw.previousStats });
+      for (const [id, stat] of Object.entries(previous.stats)) if (changed(id)) archive[id] = stat;
+    }
+  } else {
+    for (const [id, stat] of Object.entries(snapshot.stats)) {
+      if (!changed(id)) continue;
+      archive[id] = stat;
+      delete snapshot.stats[id];
+      snapshot.gradingRevision = 1;
+    }
+    const active = snapshot.active;
+    if (active && active.ids.some(changed)) {
+      snapshot.gradingRevision = 1;
+      for (const [id, work] of Object.entries(active.work)) {
+        const change = changed(id);
+        if (!change) continue;
+        // parseSnapshot already checked the saved input against the current key.
+        if (change === 'key' && work.submitted && work.correct) {
+          const assisted = Number(work.hint > 0);
+          snapshot.stats[id] = { attempts: 1, correct: 1, independent: 1-assisted, assisted, dueAt: assisted ? 0 : null, streak: 0 };
+          continue;
+        }
+        // Keep typed answers and written drafts editable. Obsolete checkboxes must
+        // never be interpreted as answers to the new rubric.
+        work.submitted = false;
+        work.correct = false;
+        work.matched = 0;
+        delete work.score;
+        if (work.criteria) work.criteria = work.criteria.map(() => false);
+      }
+      if (active.phase !== 'view') {
+        const retry = active.order.findIndex(id => !active.work[id]?.submitted);
+        if (retry >= 0 && (retry < active.position || active.phase === 'result')) {
+          active.phase = 'practice';
+          active.position = retry;
+        }
+      }
+    }
+  }
+  if (Object.keys(archive).length) snapshot.previousStats = archive;
+  return snapshot;
 }
 const totals = (state: State, group?: number, course?: CourseId) => Object.entries(state.stats).filter(([id]) => (group === undefined || findTask(id)?.group === group) && (!course || findTaskCourse(id)?.id === course)).reduce((out, [, s]) => ({ attempts: out.attempts + s.attempts, correct: out.correct + s.correct, independent: out.independent + s.independent, assisted: out.assisted + s.assisted, selfAttempts: out.selfAttempts + (s.selfAttempts ?? 0), selfPoints: out.selfPoints + (s.selfPoints ?? 0), selfMax: out.selfMax + (s.selfMax ?? 0), selfFull: out.selfFull + (s.selfFull ?? 0) }), { attempts: 0, correct: 0, independent: 0, assisted: 0, selfAttempts: 0, selfPoints: 0, selfMax: 0, selfFull: 0 });
 
