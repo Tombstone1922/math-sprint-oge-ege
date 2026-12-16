@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readConfig, requireUpdates, root } from './check-eas-config.mjs';
@@ -55,6 +55,16 @@ function plan() {
   const { runtimeVersion } = JSON.parse(run('node_modules/.bin/expo-updates',
     ['runtimeversion:resolve', '--platform', 'android', '--workflow', 'managed']));
   const next = targetFor(readConfig(), runtimeVersion);
+  const metadata = resolve(env.RUNNER_TEMP, 'ota-runtime.json');
+  if (process.argv[2] === '--verify-prebuild') {
+    // Use the clean managed fingerprint for both EAS Update and Gradle. Compiling
+    // plugins creates extra files in node_modules that otherwise change the hash.
+    const expected = JSON.parse(readFileSync(metadata, 'utf8'));
+    if (JSON.stringify(next) !== JSON.stringify(expected)) throw new Error('Prebuild changed the Android target');
+    appendFileSync(env.GITHUB_ENV, 'EXPO_UPDATES_FINGERPRINT_OVERRIDE=' + runtimeVersion + '\n');
+    console.log('Verified clean Android fingerprint after prebuild:', runtimeVersion);
+    return;
+  }
   let mode = 'test';
   if (canPublish(env)) {
     const tag = latestTag(JSON.parse(run('gh', ['release', 'list', '--json', 'tagName,isDraft', '--limit', '100'])));
@@ -66,7 +76,7 @@ function plan() {
     }
   }
   const file = 'math-sprint-v' + next.versionCode + '.apk';
-  writeFileSync(resolve(env.RUNNER_TEMP, 'ota-runtime.json'), JSON.stringify(next, null, 2) + '\n');
+  writeFileSync(metadata, JSON.stringify(next, null, 2) + '\n');
   appendFileSync(env.GITHUB_OUTPUT, 'mode=' + mode + '\nfile=' + file + '\n');
   const summary = 'Android ' + mode + ' · versionCode ' + next.versionCode + ' · ' + (next.channel ?? 'OTA disabled');
   console.log(summary);

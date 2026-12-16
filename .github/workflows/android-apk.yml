@@ -66,7 +66,11 @@ jobs:
           java-version: '17'
       - name: Generate Android project
         if: steps.plan.outputs.mode != 'ota'
-        run: npx expo prebuild --platform android --no-install
+        env:
+          NODE_ENV: production
+        run: |
+          npx expo prebuild --platform android --no-install
+          node scripts/android-release.mjs --verify-prebuild
       - name: Build standalone release APK
         if: steps.plan.outputs.mode != 'ota'
         working-directory: android

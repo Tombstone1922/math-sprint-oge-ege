@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+import ssl
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -18,10 +19,17 @@ def require(ok, message):
         raise SystemExit(message)
 
 
+def verify_signer(output):
+    # Human-readable signer labels vary between build-tools versions.
+    certs = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", output, re.S)
+    digests = {hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest() for pem in certs}
+    require(digests, "apksigner did not return a PEM certificate")
+    print("Signing certificate SHA-256", sorted(digests))
+    require(digests == {CERT}, "Unexpected signing certificate, cannot upgrade apk-41")
+
+
 def verify(apk, plan):
-    signer = subprocess.check_output(["apksigner", "verify", "--print-certs", apk], text=True)
-    digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: (\w+)$", signer, re.M)
-    require(digests == [CERT], "Unexpected signing certificate, cannot upgrade apk-41")
+    verify_signer(subprocess.check_output(["apksigner", "verify", "--print-certs", "--print-certs-pem", apk], text=True))
     manifest = ET.fromstring(subprocess.check_output(["apkanalyzer", "manifest", "print", apk]))
     require(manifest.get("package") == "com.tombstone1922.mathsprint", "Unexpected Android package")
     require(manifest.get(ANDROID + "versionCode") == str(plan["versionCode"]), "Wrong versionCode")
@@ -29,7 +37,7 @@ def verify(apk, plan):
             for item in manifest.findall("./application/meta-data")}
     with zipfile.ZipFile(apk) as archive:
         fingerprint = archive.read("assets/fingerprint").decode().strip()
-        require(fingerprint == plan["runtimeVersion"], "APK runtime differs from planned OTA runtime")
+        require(fingerprint == plan["runtimeVersion"], f"Unexpected APK fingerprint {fingerprint}")
     prefix = "expo.modules.updates."
     enabled = "projectId" in plan
     require(meta.get(prefix + "ENABLED") == str(enabled).lower(), "Wrong OTA setting")
