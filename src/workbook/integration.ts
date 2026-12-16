@@ -4,6 +4,7 @@ import type { LearningProgress } from '../learning-progress.ts';
 import { MAX_PHOTOS, errorKinds, makePage, pageId, parsePhoto, type Page, type WorkbookAction } from './model.ts';
 
 function put(state: LearningProgress, page: Page): LearningProgress {
+  if (state.unavailablePages?.includes(page.id)) return state;
   return { ...state, workbook: { pages: { ...state.workbook.pages, [page.id]: page } } };
 }
 function snapshot(state: LearningProgress, session: string, taskId: string, work: Work, now: number): LearningProgress {

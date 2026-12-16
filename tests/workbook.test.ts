@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialProgress, parseProgress, type LearningProgress } from '../src/learning-progress.ts';
-import { createProgressWriter, loadProgress, PROGRESS_KEY, WORKBOOK_PREFIX } from '../src/learning-storage.ts';
+import { createProgressWriter, loadProgress, retryPages, restorePages, PROGRESS_KEY, WORKBOOK_PREFIX } from '../src/learning-storage.ts';
 import { extendedTask } from '../src/extended/bank.ts';
 import { reduceExtended } from '../src/extended/progress.ts';
 import { applyExtended, applyWorkbook } from '../src/workbook/integration.ts';
@@ -137,10 +137,16 @@ test('A failed root commit leaves earlier notebook pages intact; retry publishes
   assert.equal((await loadProgress(storage)).workbook.pages[id].mistake, 'Не потерять прошлую работу');
   assert.equal([...storage.data.keys()].filter(k => k.startsWith(WORKBOOK_PREFIX)).length, 1);
 });
-test('Missing notebook rows block loading instead of silently overwriting the user archive', async () => {
+test('Unavailable pages keep their index even if no readable pages remain. Invalid index paths still block loading', async () => {
   const storage = memory(), state = command(started(), 'edit'); await createProgressWriter(storage)(state);
   const root = JSON.parse(storage.data.get(PROGRESS_KEY)!); storage.data.delete(root.workbookRefs[0].key);
-  await assert.rejects(loadProgress(storage));
+  const recovered = await loadProgress(storage);
+  assert.deepEqual(recovered.unavailablePages,[root.workbookRefs[0].id]);
+  assert.deepEqual(recovered.workbook.pages,{});
+  const edited = command(recovered, 'edit', 'Новый черновик');
+  assert.deepEqual(edited.workbook.pages,{});
+  await createProgressWriter(storage)(edited);
+  assert.deepEqual(JSON.parse(storage.data.get(PROGRESS_KEY)!).workbookRefs,root.workbookRefs);
   root.workbookRefs[0].key = 'unrelated/private-key'; storage.data.set(PROGRESS_KEY, JSON.stringify(root));
   await assert.rejects(loadProgress(storage));
 });
@@ -157,4 +163,44 @@ test('A large notebook keeps each storage row small and leaves ordinary accuracy
   assert.ok(Math.max(...sizes) < 100000, 'no large single Android CursorWindow row');
   const restored = await loadProgress(storage); assert.equal(Object.keys(restored.workbook.pages).length, 200);
   assert.equal(restored.attempts, 0); assert.equal(restored.correct, 0); assert.deepEqual(restored.extended.stats, {});
+});
+
+test('One damaged row leaves 19 pages editable, preserves the original and can recover without rolling back edits', async () => {
+  const state = command(started(), 'edit'), source = state.workbook.pages[currentPageId(state)];
+  const storage = memory();
+  const pages = Object.fromEntries(Array.from({ length: 20 }, (_, i) => {
+    const session = `attempt-${i}`, id = pageId('practice', session, source.taskId);
+    return [id,{...source,session,id,draft:`Решение ${i}`,photos:[photo(i+1)]}];
+  }));
+  await createProgressWriter(storage)({...state,workbook:{pages}});
+  const root = JSON.parse(storage.data.get(PROGRESS_KEY)!);
+  const lost = root.workbookRefs[3], ok = root.workbookRefs[8];
+  const saved = storage.data.get(lost.key)!;
+  for (const damaged of [null, '{broken', storage.data.get(ok.key)!]) {
+    if (damaged === null) storage.data.delete(lost.key);
+    else storage.data.set(lost.key,damaged);
+    const loaded = await loadProgress(storage);
+    assert.deepEqual(loaded.unavailablePages,[lost.id]);
+    assert.equal(Object.keys(loaded.workbook.pages).length,19);
+  }
+  storage.data.set(lost.key,'{broken');
+  const loaded = await loadProgress(storage);
+  const edited = applyWorkbook(loaded,{type:'edit',id:ok.id,mistake:'Сохранить это изменение'});
+  const write = createProgressWriter(storage);
+  await write(edited);
+  await write({...edited, completed:2});
+  const reloaded = await loadProgress(storage);
+  assert.equal(reloaded.completed,2);
+  assert.equal(reloaded.workbook.pages[ok.id].mistake,'Сохранить это изменение');
+  assert.equal(storage.data.get(lost.key),'{broken');
+  assert.equal(restorePages(reloaded,await retryPages(storage,[lost.id])),reloaded);
+  storage.data.set(lost.key,saved);
+  const rows = await retryPages(storage,[lost.id]);
+  const restored = restorePages({...reloaded,completed:3}, rows);
+  assert.equal(restored.unavailablePages,undefined);
+  assert.equal(restored.completed,3);
+  assert.equal(Object.keys(restored.workbook.pages).length,20);
+  assert.deepEqual(restored.workbook.pages[lost.id].photos,pages[lost.id].photos);
+  await write(restored);
+  assert.equal((await loadProgress(storage)).workbook.pages[lost.id].draft,'Решение 3');
 });

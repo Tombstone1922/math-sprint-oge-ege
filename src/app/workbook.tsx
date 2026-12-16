@@ -18,6 +18,25 @@ export default function WorkbookScreen() {
   }
   return <WorkbookList />;
 }
+function RecoveryNotice({ count }: { count: number }) {
+  const { retryWorkbook } = useProgress();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function retry() {
+    setBusy(true);
+    try {
+      const remaining = await retryWorkbook();
+      setMessage(remaining ? `Осталось недоступных работ: ${remaining}. Можно повторить позже.` : '');
+    } catch { setMessage('Не удалось прочитать список работ. Повтори позже.'); }
+    finally { setBusy(false); }
+  }
+  return <View style={[s.card, { backgroundColor: colors.amber }]}>
+    <Text style={s.heading}>Не удалось открыть часть тетради</Text>
+    <Text style={s.body}>Недоступно работ: {count}. Ссылки на них сохранены. Остальные работы можно открывать и редактировать.</Text>
+    <Button secondary title={busy ? 'Проверяем…' : 'Загрузить ещё раз'} disabled={busy} onPress={() => { void retry(); }} />
+    {message && <Text accessibilityLiveRegion="polite" style={s.small}>{message}</Text>}
+  </View>;
+}
 function WorkbookList() {
   const { progress } = useProgress(), [number, setNumber] = useState(0), [filter, setFilter] = useState('all'), [query, setQuery] = useState(''), [limit, setLimit] = useState(20);
   const pages = sortedPages(progress.workbook), q = query.trim().toLocaleLowerCase('ru-RU');
@@ -26,11 +45,12 @@ function WorkbookList() {
     return (!number || task.number === number) && (filter !== 'waiting' || !p.reviewedAt) && (filter !== 'errors' || p.kinds.length > 0 || Boolean(p.mistake.trim()) || p.step !== null) && (filter !== 'repeat' || progress.extended.stats[p.taskId]?.dueAt != null) && (!q || `${task.condition} ${p.draft} ${p.mistake} ${p.teacherComment}`.toLocaleLowerCase('ru-RU').includes(q));
   });
   return <Screen><PageHeader label="ОГЭ · №20–25" title="Рабочая тетрадь" description="Все твои попытки остаются здесь: фото листов, исходный черновик, разбор ошибок и замечания после проверки." />
+    {progress.unavailablePages && <RecoveryNotice count={progress.unavailablePages.length} />}
     <View style={[s.card, { backgroundColor: colors.navy }]}><Text style={[s.heading, { color: colors.white }]}>{pages.length} сохранённых работ</Text><Text style={[s.body, { color: '#DBE5F6' }]}>Ожидают проверки: {pages.filter(p => !p.reviewedAt).length} · с фотографиями: {pages.filter(p => p.photos.length).length}</Text></View>
     <TextInput accessibilityLabel="Поиск по тетради" value={query} onChangeText={value => { setQuery(value); setLimit(20); }} placeholder="Условие, ошибка или комментарий…" placeholderTextColor={colors.muted} style={[s.input, { minHeight: 54 }]} />
     <View style={s.wrap}>{[0, 20, 21, 22, 23, 24, 25].map(n => <Pressable accessibilityRole="button" aria-selected={number === n} accessibilityState={{ selected: number === n }} key={n} onPress={() => { setNumber(n); setLimit(20); }} style={[s.chip, number === n && s.selected]}><Text style={s.chipText}>{n ? `№${n}` : 'Все номера'}</Text></Pressable>)}</View>
     <View style={s.wrap}>{[['all', 'Все работы'], ['waiting', 'Ждут проверки'], ['errors', 'Есть ошибки'], ['repeat', 'На повторении']].map(([value, label]) => <Pressable accessibilityRole="button" aria-selected={filter === value} accessibilityState={{ selected: filter === value }} key={value} onPress={() => { setFilter(value); setLimit(20); }} style={[s.chip, filter === value && s.selected]}><Text style={s.chipText}>{label}</Text></Pressable>)}</View>
-    {!shown.length && <View style={s.card}><Text style={s.heading}>{pages.length ? 'По этим условиям работ нет' : 'Начнём с первой работы'}</Text><Text style={s.body}>{pages.length ? 'Попробуй другой номер, фильтр или запрос.' : 'Открой задачу второй части, запиши решение или прикрепи фото. Работа сохранится автоматически.'}</Text><Button title="К заданиям второй части  →" onPress={() => router.push('/extended')} /></View>}
+    {!shown.length && (pages.length > 0 || !progress.unavailablePages) && <View style={s.card}><Text style={s.heading}>{pages.length ? 'По этим условиям работ нет' : 'Начнём с первой работы'}</Text><Text style={s.body}>{pages.length ? 'Попробуй другой номер, фильтр или запрос.' : 'Открой задачу второй части, запиши решение или прикрепи фото. Работа сохранится автоматически.'}</Text><Button title="К заданиям второй части  →" onPress={() => router.push('/extended')} /></View>}
     {shown.slice(0, limit).map(page => {
       const task = extendedTask(page.taskId)!, group = extendedModule(task.number)!.groups[task.group - 1];
       return <Pressable accessibilityRole="button" accessibilityLabel={`Открыть работу №${task.number}, вариант ${task.index + 1}, ${formatWorkDate(page.createdAt)}`} key={page.id} onPress={() => router.push({ pathname: '/workbook', params: { id: page.id } })} style={s.card}><Pill tone={page.reviewedAt ? 'mint' : 'amber'}>{page.reviewedAt ? 'ПРОВЕРКА ОТМЕЧЕНА' : 'ЖДЁТ ПРОВЕРКИ'}</Pill><Text style={[s.heading, { marginTop: 12 }]}>№{task.number} · {group}</Text><Text style={s.small}>{page.source === 'exam' ? 'Пробный экзамен' : 'Тренировка'} · группа {task.group} · вариант {task.index + 1}{'\n'}{formatWorkDate(page.createdAt)}</Text><Text numberOfLines={3} style={s.body}>{page.mistake || task.condition}</Text><Text style={s.small}>Фото: {page.photos.length} · {page.compared ? 'образец открыт' : 'своё решение'}{progress.extended.stats[task.id]?.dueAt != null ? ' · на повторении' : ''}</Text><Text style={s.link}>Открыть работу  →</Text></Pressable>;
