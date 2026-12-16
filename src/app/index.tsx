@@ -12,10 +12,19 @@ import { nextTopic, resumeItems, type ResumeItem } from '../today-model';
 import { useLearningClock } from '../learning-ui';
 import { colors, surface } from '../theme';
 import { SubjectShortcut } from '../subject-ui';
+import { useScience } from '../science/provider';
+import { useInformatics } from '../informatics/provider';
+import { sciencePending } from '../science/state';
+import { informaticsPending } from '../informatics/state';
 import { ScienceResume } from '../science/ui';
 
 export default function Today() {
   const { progress } = useProgress(), now = useLearningClock(), saved = resumeItems(progress), current = saved[0];
+  const science = useScience(), informatics = useInformatics();
+  const otherReviews = [
+    { subject:'physics', title:'Физика', count:sciencePending(science.state,now).length },
+    { subject:'informatics', title:'Информатика', count:informaticsPending(informatics.state,now).length },
+  ];
   const due = pendingMistakes(progress, { dueOnly: true, now }).length + extendedPending(progress.extended, now).length + detectivePending(progress.study.detective, now).length;
   const done = progress.daily.history.find(r => r.day === localDay(now)), recommendation = nextTopic(progress), percent = accuracy(progress.independent, progress.attempts);
   const open = (item: ResumeItem) => item.daily ? router.push({ pathname: '/practice', params: { mode: 'daily' } }) : router.push(item.path);
@@ -31,13 +40,19 @@ export default function Today() {
     </View>
     <ScienceResume /><InformaticsResume />{saved.length > 1 && <Disclosure title={`Ещё сохранённые работы · ${saved.length - 1}`}>{saved.slice(1).map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`Продолжить: ${item.title}`} onPress={() => open(item)} style={styles.smallRow}><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{item.title}</Text><Text style={styles.caption}>{item.description}</Text></View><Text style={styles.arrow}>›</Text></Pressable>)}</Disclosure>}
     <View style={styles.section}><Text style={type.section}>На ближайшее занятие</Text></View>
-    <Pressable accessibilityRole="button" accessibilityLabel="Ошибки к повторению" onPress={() => router.push('/review')} style={({ pressed }) => [styles.row, pressed && surface.pressed]}><View style={[styles.badge, { backgroundColor: colors.amber }]}><Text style={styles.badgeText}>↻</Text></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>Повторить ошибки</Text><Text style={styles.caption}>{due ? `${due} задач готовы к повторению во всех режимах` : 'Новые ошибки появятся здесь автоматически'}</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Ошибки к повторению" onPress={() => router.push('/review')} style={({ pressed }) => [styles.row, pressed && surface.pressed]}><View style={[styles.badge, { backgroundColor: colors.amber }]}><Text style={styles.badgeText}>↻</Text></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>Математика · ошибки</Text><Text style={styles.caption}>{due ? `${due} задач к повторению` : 'Пока нет задач к повторению'}</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+    {otherReviews.filter(r => r.count > 0).map(r => <Pressable key={r.subject} accessibilityRole="button"
+      onPress={() => router.push({pathname:'/progress', params:{subject:r.subject}})} style={({pressed}) => [styles.row,pressed && surface.pressed]}>
+      <View style={[styles.badge,{backgroundColor:colors.bluePale}]}><Text style={styles.badgeText}>↻</Text></View>
+      <View style={{flex:1}}><Text style={styles.rowTitle}>{r.title} · повторение</Text><Text style={styles.caption}>Заданий к повторению: {r.count}</Text></View>
+      <Text style={styles.arrow}>›</Text>
+    </Pressable>)}
     {recommendation && <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/guided', params: { module: recommendation.moduleId, group: String(recommendation.group) } })} style={({ pressed }) => [styles.row, pressed && surface.pressed]}><View style={[styles.badge, { backgroundColor: colors.bluePale }]}><Text style={styles.badgeText}>ƒ</Text></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>Повторить: {recommendation.title}</Text><Text style={styles.caption}>{recommendation.groupTitle} · здесь пока меньше самостоятельных ответов</Text></View><Text style={styles.arrow}>›</Text></Pressable>}
     {current && !current.daily && !done && <Pressable accessibilityRole="button" onPress={() => router.push('/daily')} style={({ pressed }) => [styles.row, pressed && surface.pressed]}><View style={[styles.badge, { backgroundColor: colors.mint }]}><Text style={styles.badgeText}>5′</Text></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>Есть пять минут</Text><Text style={styles.caption}>Короткая тренировка без выбора темы</Text></View><Text style={styles.arrow}>›</Text></Pressable>}
     <View style={styles.section}><Text style={type.section}>Под рукой</Text></View>
     <View style={styles.tools}>{[{ title: 'Формулы', text: 'Памятки и примеры', path: '/reference', icon: 'ƒ' }, { title: 'Найди ошибку', text: 'Учимся замечать шаги', path: '/detective', icon: '?' }].map(item => <Pressable accessibilityRole="button" key={item.path} onPress={() => router.push(item.path as '/reference' | '/detective')} style={({ pressed }) => [styles.tool, pressed && surface.pressed]}><Text style={styles.toolIcon}>{item.icon}</Text><Text style={styles.rowTitle}>{item.title}</Text><Text style={styles.caption}>{item.text}</Text></Pressable>)}</View>
-    <Pressable accessibilityRole="button" onPress={() => router.push('/exam-hub')} style={({ pressed }) => [styles.weekly, pressed && surface.pressed]}><View style={{ flex: 1 }}><Text style={styles.rowTitle}>Варианты этой недели</Text><Text style={styles.caption}>10 готовых работ ОГЭ · задания №1–25</Text></View><Text style={styles.arrow}>›</Text></Pressable>
-    <Pressable accessibilityRole="button" onPress={() => router.push('/progress')} style={styles.progress}><Text style={styles.caption}>{percent === null ? 'После первых ответов здесь появится твой прогресс.' : `Самостоятельно в тренировках: ${percent}% · проверено ответов: ${progress.attempts}`}</Text><Text style={styles.progressLink}>Мой прогресс →</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={() => router.push('/exam-hub')} style={({ pressed }) => [styles.weekly, pressed && surface.pressed]}><View style={{ flex: 1 }}><Text style={styles.rowTitle}>Варианты этой недели</Text><Text style={styles.caption}>Математика ОГЭ · 10 работ · задания №1–25</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={() => router.push('/progress')} style={styles.progress}><Text style={styles.caption}>{percent === null ? 'Посмотреть результаты по всем предметам.' : `Математика · самостоятельно: ${percent}% · проверено ответов: ${progress.attempts}`}</Text><Text style={styles.progressLink}>Мой прогресс →</Text></Pressable>
   </Screen>;
 }
 const styles = StyleSheet.create({

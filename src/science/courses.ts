@@ -45,8 +45,8 @@ const egeCourses:PhysicsCourse[]=physicsEge.map(([title,focus],i)=>{
  return {id,number,title,intro:focus,groups:createGroups(g=>egePhysicsGroupTitle(number,g)),tasks,
  lesson:[
   page(title,focus,sample.hint),
-  page('Первый шаг',sample.firstStep,'Сначала сформулируй закон или проверь условие, а затем подставляй числа.'),
-  page('Проверь решение',sample.kind==='written'?'Запиши обоснование и все необходимые вычисления. После откроется сверка.':'Сверь формат ответа: единицы, знак, порядок цифр.',sample.steps.at(-1)??sample.firstStep),
+  page('Первый шаг',sample.firstStep,number===21?'Назови закон и объясни, какая величина изменится первой.':'Сначала сформулируй закон или проверь условие, а затем подставляй числа.'),
+  page('Проверь решение',number===21?'Объясни по шагам, что изменилось и почему. Сверь вывод с вопросом.':sample.kind==='written'?'Запиши обоснование и все необходимые вычисления. После откроется сверка.':'Сверь формат ответа: единицы, знак, порядок цифр.',sample.steps.at(-1)??sample.firstStep),
  ],sources:[]};
 });
 export const physicsCourses:readonly PhysicsCourse[]=[...ogeCourses,...egeCourses];

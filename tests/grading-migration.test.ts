@@ -83,3 +83,25 @@ test('Physics migration preserves drafts and unaffected rubrics. Only stale crit
   assert.equal(sciencePending(next).length,2);
   assert.deepEqual(parseScience(next),next);
 });
+
+test('The summary separates self assessment, future reviews, archived results and current attempts', async () => {
+  const {subjectSummary} = await import('../src/training/summary.ts');
+  const current = parseScience({version:1, stats:{
+    'physics-ege-4-v1-g5-1':stat,
+    'physics-ege-4-v1-g1-1':stat,
+    'physics-ege-4-v1-g1-2':{...stat,dueAt:1001},
+    'physics-ege-21-v1-g1-1':{...stat,selfAttempts:2,selfPoints:5,selfFull:1},
+  }});
+  const summary=subjectSummary('physics',current,1000);
+  assert.equal(summary.archived,4);
+  assert.equal(summary.attempts,8);
+  assert.equal(summary.independent,2);
+  assert.equal(summary.selfAttempts,2);
+  assert.equal(summary.selfPoints,5);
+  assert.equal(summary.selfMax,6);
+  assert.equal(summary.due,2);
+  assert.equal(summary.next,1001);
+  assert.equal(summary.courses.length,2);
+  assert.equal(subjectSummary('physics',current,1001).due,3);
+  assert.equal(subjectSummary('informatics',current,1001).courses.length,0);
+});
