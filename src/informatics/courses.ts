@@ -36,10 +36,33 @@ const tasks=new Map(allInformaticsTasks.map(t=>[t.id,t]));
 export const informaticsTask=(id:string)=>tasks.get(id);
 export const informaticsCourse=(id:unknown)=>typeof id==='string'?informaticsCourses.find(c=>c.id===id):undefined;
 export const informaticsTaskCourse=(id:string)=>{const t=tasks.get(id);return t?informaticsCourse(`informatics-${t.exam??'oge'}-${t.number}`):undefined;};
-const numbers=(s:string)=>s.trim().split(/[;\s]+/).filter(Boolean).map(n=>Number(n.replace(',','.').replace('−','-')));
-const normalized=(s:string)=>s.normalize('NFC').toLocaleUpperCase('ru-RU').replaceAll('Ё','Е').replace(/\s/g,'');
+const entries = (s:string) => s.trim().split(/[;\s]+/);
+const cleanInt = (s:string) => s.replace('−','-').replace(/^\+/,'').replace(/^(-?)0+(?=\d)/,'$1').replace(/^-0$/,'0');
+const normalized = (s:string) => s.normalize('NFC').toLocaleUpperCase('ru-RU').replaceAll('Ё','Е').replace(/\s/g,'');
 export const informaticsAnswer=(task:InformaticsTask,_options?:readonly string[])=>task.answer;
-export const validInformaticsInput=(task:InformaticsTask,input:unknown):input is string=>typeof input==='string'&&input.length<=(task.kind==='pair'?256:80)&&(task.kind==='written'?false:task.kind==='number'?(task.exam==='ege'?/^[−+-]?\d{0,18}$/:/^\d{0,10}$/).test(input):task.kind==='pair'?/^[+−0-9.,;\s-]*$/.test(input):/^[\p{L}\d\s]*$/u.test(input));
-export const informaticsReady=(task:InformaticsTask,input:unknown):input is string=>validInformaticsInput(task,input)&&(task.kind==='pair'?numbers(input).length===numbers(task.answer).length&&numbers(input).every(Number.isFinite):task.kind==='number'?/^[−+-]?\d+$/.test(input):normalized(input).length>0);
-const cleanInt=(s:string)=>s.replace('−','-').replace(/^\+/,'').replace(/^(-?)0+(?=\d)/,'$1').replace(/^-0$/,'0');
-export const informaticsCorrect=(task:InformaticsTask,input:string,_options:readonly string[]=[])=>informaticsReady(task,input)&&(task.kind==='number'?cleanInt(input)===cleanInt(task.answer):task.kind==='pair'?numbers(input).every((n,i)=>Math.abs(n-numbers(task.answer)[i])<1e-8):normalized(input)===normalized(task.answer));
+export function validInformaticsInput(task: InformaticsTask, input: unknown): input is string {
+ if (typeof input !== 'string' || input.length > (task.kind === 'pair' ? 256 : 80)) return false;
+ switch (task.kind) {
+  case 'written': return false;
+  case 'number': return (task.exam === 'ege' ? /^[−+-]?\d{0,18}$/ : /^\d{0,10}$/).test(input);
+  case 'pair': return /^[+−0-9.,;\s-]*$/.test(input);
+  case 'text': return /^[\p{L}\d\s]*$/u.test(input);
+ }
+}
+export function informaticsReady(task: InformaticsTask, input: unknown): input is string {
+ if (!validInformaticsInput(task,input)) return false;
+ if (task.kind === 'pair') {
+  const values = entries(input);
+  return values.length === entries(task.answer).length && values.every(v => /^[−+-]?\d+$/.test(v));
+ }
+ return task.kind === 'number' ? /^[−+-]?\d+$/.test(input) : normalized(input).length > 0;
+}
+export function informaticsCorrect(task: InformaticsTask, input: string, _options: readonly string[] = []) {
+ if (!informaticsReady(task,input)) return false;
+ if (task.kind === 'number') return cleanInt(input) === cleanInt(task.answer);
+ if (task.kind === 'pair') {
+  const expected = entries(task.answer);
+  return entries(input).every((v,i) => cleanInt(v) === cleanInt(expected[i]));
+ }
+ return normalized(input) === normalized(task.answer);
+}

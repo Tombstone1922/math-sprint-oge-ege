@@ -5,7 +5,7 @@ type Variant=TaskBody;
 const f=(path:string,text:string):TrainingFile=>({path,text});
 const num=(prompt:string,answer:number,steps:string[],extra:Partial<Variant>={}):Variant=>({prompt,answer:String(answer),steps,...extra,model:{rule:'ege-informatics',data:{...extra.model?.data}}});
 const text=(prompt:string,answer:string,steps:string[],extra:Partial<Variant>={}):Variant=>({...num(prompt,0,steps,extra),kind:extra.kind??'text',answer});
-const pair=(prompt:string,answer:number[],steps:string[],extra:Partial<Variant>={}):Variant=>text(prompt,answer.join(' '),steps,{format:`${answer.length} чисел по порядку, через пробел`,...extra,kind:'pair'});
+const pair=(prompt:string,answer:number[],steps:string[],extra:Partial<Variant>={}):Variant=>text(prompt,answer.join(' '),steps,{format:`${answer.length} целых чисел по порядку, через пробел`,...extra,kind:'pair'});
 const rowsFile=(name:string,rows:(number|string)[][])=>({files:[f(name,csv(rows))]});
 const bits=(a:number)=>Math.ceil(Math.log2(a));
 const pop=(x:number)=>x.toString(2).replace(/0/g,'').length;
@@ -49,12 +49,18 @@ function exercise(number:number,g:number,i:number):Variant {
     {figures:[{kind:'graph',labels,edges:edges.map(({from,to})=>({from,to})),directed:false,caption:'Связи без подписей расстояния.'},table(['Пункт',...perm.map((_,j)=>`П${j+1}`)],matrix,'Матрица расстояний')]});
   }
   case 2:{
-   const permutation=shuffled(['x','y','z','w'],random), mask=(g+i)%3;
-   const valid=Array.from({length:16},(_,j)=>[j>>3&1,j>>2&1,j>>1&1,j&1]).filter(([x,y,z,w])=>((!x||y)&&(!y||z)&&(!z||w))===Boolean(mask%2));
-   const ordered=shuffled(valid,random).map(r=>permutation.map(c=>r['xyzw'.indexOf(c)]));
-   return text(`Дан фрагмент таблицы для F = (x → y) ∧ (y → z) ∧ (z → w). Подписи перемешаны. Все приведённые строки различны; вычисли порядок букв в столбцах. Код фрагмента: ${k}.`,permutation.join(''),
-    ['Импликация ложна только при 1 → 0.','Перебери 24 перестановки столбцов, сравнивая набор строк. У цепочки импликаций каждая переменная имеет собственную позицию.'],
-    {figures:[table(['1','2','3','4','F'],ordered.map(r=>[...r,mask%2]),'Фрагмент таблицы')],format:'Четыре латинские буквы без пробелов'});
+   const permutation = shuffled(['x','y','z','w'], random), target = (g+i)%3 === 1;
+   const valid = Array.from({length:16}, (_,j) => [j>>3&1,j>>2&1,j>>1&1,j&1])
+    .filter(([x,y,z,w]) => Boolean((!x||y) && (!y||z) && (!z||w)) === target);
+   const ordered = shuffled(valid,rng(2027*k)).map(row => permutation.map(c => row['xyzw'.indexOf(c)]));
+   const counts = permutation.map((_,j) => ordered.reduce((sum,row) => sum + row[j],0));
+   return text(`Дана таблица для F = (x → y) ∧ (y → z) ∧ (z → w). Подписи перемешаны. Показаны все строки с F = ${Number(target)}. Определи порядок букв в первых четырёх столбцах.`,permutation.join(''),
+    ['Импликация ложна только при переходе от 1 к 0. Для F = 1 биты x, y, z, w идут в неубывающем порядке.',
+     'При F = 1 возможны 0000, 0001, 0011, 0111 и 1111. В столбцах x, y, z, w будет соответственно 1, 2, 3 и 4 единицы.',
+     ...(target ? [] : ['В полной таблице в каждом столбце переменной 8 единиц. Вычитаем количества для F = 1. Для F = 0 получаем 7, 6, 5 и 4 единицы.']),
+     `Слева направо в таблице по ${counts.join(', ')} единиц. Этим количествам соответствуют буквы ${permutation.join(', ')}.`],
+    {hint:`В последнем столбце везде ${Number(target)}. Посчитай, сколько единиц в каждом из четырёх остальных столбцов.`,
+     figures:[table(['1','2','3','4','F'],ordered.map(r=>[...r,Number(target)]),'Таблица истинности')],format:'Четыре латинские буквы без пробелов'});
   }
   case 3:{
    const products=Array.from({length:14},(_,j)=>[100+j,j%3===0?'Книги':j%3===1?'Спорт':'Техника',50+rand(200)]);
@@ -149,8 +155,15 @@ function exercise(number:number,g:number,i:number):Variant {
   }
   case 15:{
    const left=4+g,right=left+9+i,start=1+g%3,end=right+7;
-   const A=Array.from({length:end+1},(_,j)=>j).find(A=>Array.from({length:end+1},(_,x)=>x<left||x>right||x%start!==0||x<=A)!);
-   return num(`Для всех целых x из [0; ${end}] истинно: ((${left} ≤ x ≤ ${right}) ∧ (x mod ${start} = 0)) → (x ≤ A). Найди наименьшее целое A ≥ 0.`,A??0,['Импликация ограничивает A только при истинной левой части.','Максимальное кратное нужного делителя внутри отрезка задаёт нижнюю границу A.']);
+   // Only multiples inside the interval constrain A. An empty set imposes no lower bound.
+   const last = right - right % start;
+   const minimum = last >= left ? last : 0;
+   return num(`Для всех целых x из [0; ${end}] истинно: ((${left} ≤ x ≤ ${right}) ∧ (x mod ${start} = 0)) → (x ≤ A). Найди наименьшее целое A ≥ 0.`,minimum,
+    [`Учитываем только числа от ${left} до ${right}, которые делятся на ${start} без остатка.`,
+     `Вычтем из правой границы остаток от деления. Получаем ${right} − ${right % start} = ${last}.`,
+     minimum ? `При x = ${last} обязательно A ≥ ${last}. Все остальные подходящие числа меньше, поэтому A = ${last} достаточно.`
+      : 'В отрезке таких чисел нет. Подойдёт минимальное разрешённое A = 0.'],
+    {hint:`Начни с ${right} и иди влево до первого числа, кратного ${start}. Подставь его вместо x.`});
   }
   case 16:{
    const S=120+k, span=4+g,c=1+i%9;
@@ -200,12 +213,13 @@ function exercise(number:number,g:number,i:number):Variant {
   }
   case 25:{
    const digits=String(1+g), prime=(x:number)=>{if(x<2)return false;for(let d=2;d*d<=x;d++)if(x%d===0)return false;return true;};
+   const pattern = digits.length === 1 ? `цифра ${digits}` : `последовательность цифр «${digits}»`;
    const chosen=Array.from({length:470},(_,j)=>j+11).filter(x=>prime(x)&&String(x).split(digits).length===2);
    const lo=2400+85*i+310*g, valid:number[][]=[];
    for(const [j,p] of chosen.entries())for(const q of chosen.slice(j))if(p*q>lo)valid.push([p*q,p]);
    const answer=valid.sort((a,b)=>a[0]-b[0]).slice(0,5).flat();
-   return pair(`Найди первые пять чисел больше ${lo}, которые можно представить как произведение ровно двух простых множителей (в том числе равных) не больше 480. В записи каждого множителя цифра ${digits} встречается ровно один раз. Для каждого числа запиши его и меньший множитель; всего десять чисел, пары в порядке возрастания произведения.`,answer,
-    ['Отбери простые числа до 480 с указанной цифрой ровно один раз.','Перебери пары p ≤ q, сохрани произведения выше границы и отсортируй по произведению.']);
+   return pair(`Найди первые пять чисел больше ${lo}, которые можно представить как произведение ровно двух простых множителей (в том числе равных) не больше 480. В записи каждого множителя ${pattern} встречается ровно один раз. Для каждого числа запиши его и меньший множитель; всего десять чисел, пары в порядке возрастания произведения.`,answer,
+    ['Отбери простые числа до 480, в записи которых указанный фрагмент встречается ровно один раз.','Перебери пары p ≤ q, сохрани произведения выше границы и отсортируй по произведению.']);
   }
   case 26:{
    if(g%2){
